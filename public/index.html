@@ -1,0 +1,91 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ODD & EVEN</title>
+<link href="https://fonts.googleapis.com/css2?family=Bungee&family=Barlow:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{--ink:#10203a;--turf:#17663f;--chalk:#f6f8f4;--ball:#c92c3c;--sun:#ffc83d}
+*{box-sizing:border-box}body{margin:0;background:var(--ink);color:var(--chalk);font:16px Barlow,sans-serif;text-align:center}
+h1,h2,.big{font-family:Bungee,sans-serif;font-weight:400}h1{font-size:clamp(2.4rem,10vw,5rem);color:var(--sun);margin:.6em 0}
+main{max-width:760px;margin:auto;padding:12px}nav,.row{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin:8px 0}
+button,input,select{font:700 1rem Barlow,sans-serif;padding:11px 16px;border-radius:8px;border:2px solid var(--sun);background:none;color:inherit}
+button{cursor:pointer}button:hover,button.go{background:var(--sun);color:var(--ink)}button:disabled{opacity:.35}option{color:#000}
+.field{background:radial-gradient(ellipse,#d9b979 0 17%,var(--turf) 18% 68%,#fff 69%,var(--turf) 70%);border-radius:50%/30%;display:flex;justify-content:space-around;align-items:end;min-height:260px;padding:20px}
+.hand{display:flex;gap:3px;align-items:end;justify-content:center;height:100px;animation:pop .5s}
+.palm{display:flex;gap:2px;align-items:end;background:#e9ad7c;padding:28px 4px 8px;border-radius:8px 8px 20px 20px}
+.palm i{width:9px;height:14px;background:#e9ad7c;border:1px solid #9c623b;border-radius:6px;margin-top:-62px;align-self:start}.palm i.up{height:48px}
+.shake{animation:shake .5s infinite}@keyframes shake{50%{transform:translateY(-18px)}}@keyframes pop{from{transform:scale(.3)}}
+#fx{position:fixed;inset:35% 0 auto;font-size:clamp(2.5rem,12vw,6rem);color:var(--sun);text-shadow:4px 4px var(--ball);pointer-events:none}
+#fx.on{animation:fx 1.6s both}@keyframes fx{0%{transform:scale(0) rotate(-12deg)}30%,75%{transform:scale(1)}100%{opacity:0}}
+table{width:100%;border-collapse:collapse}td,th{padding:8px;border-bottom:1px solid #fff3}
+@media(prefers-reduced-motion:reduce){*{animation-duration:.01s!important}}
+</style>
+<main id="app"><h1>ODD &amp; EVEN</h1></main><div id="fx" class="big"></div>
+<script>
+const $=s=>document.querySelector(s),app=$('#app');
+let token,me,ws,room,view='home',sound=true,lastTurn;
+try{token=localStorage.token;sound=localStorage.sound!=='off'}catch{}
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt()+';');
+const av=a=>String(a).startsWith('data:image/jpeg')?`<img src="${esc(a)}" width="48" height="48" alt="">`:esc(a);
+const btn=(label,js,cls='',off='')=>`<button class="${cls}" onclick="${js}" ${off?'disabled':''}>${label}</button>`;
+const belts=['White','Yellow','Orange','Green','Blue','Purple','Brown','Red','Advanced','Black'];
+const belt=p=>p>300?`Black, Dan ${Math.ceil((p-300)/30)}`:belts[Math.max(0,Math.ceil(p/30)-1)];
+async function api(path,body){
+  const r=await fetch('/api/'+path,{method:body?'POST':'GET',headers:{authorization:token||''},body:body&&JSON.stringify(body)});
+  const d=await r.json();if(!r.ok)throw Error(d.error);return d}
+function beep(f){if(!sound)return;try{const a=beep.a||=new AudioContext(),o=a.createOscillator(),g=a.createGain();o.frequency.value=f;g.gain.value=.08;o.connect(g).connect(a.destination);o.start();o.stop(a.currentTime+.15)}catch{}}
+function connect(){
+  ws=new WebSocket(location.origin.replace('http','ws')+'/api/ws?token='+token);
+  ws.onmessage=e=>{const d=JSON.parse(e.data);if(d.error)return alert(d.error);
+    if(d.left){room=null;return go('home')}
+    const fresh=d.room.turn!==lastTurn;lastTurn=d.room.turn;room=d.room;view='match';render();
+    if(fresh&&room.fx){const f=$('#fx');f.textContent=room.fx;f.className='big';f.offsetWidth;f.className='big on';beep(room.fx==='OUT'?140:880)}};
+  ws.onclose=()=>token&&setTimeout(connect,2000)}
+const send=m=>ws?.readyState===1?ws.send(JSON.stringify(m)):alert('Reconnecting. Try again in a moment.');
+const act=o=>{beep(440);send({type:'act',turn:room.turn,...o})};
+async function auth(kind){try{const d=await api(kind,{name:$('#n').value,password:$('#p').value});token=d.token;try{localStorage.token=token}catch{}boot()}catch(e){alert(e.message)}}
+function logout(){token=null;try{delete localStorage.token}catch{}ws.close();go('auth')}
+function toggle(){sound=!sound;try{localStorage.sound=sound?'on':'off'}catch{}render()}
+async function boot(){try{me=(await api('me')).user;connect();go('home')}catch{token=null;go('auth')}}
+const hand=n=>`<div class="hand ${n?'':'shake'}">${(n>5?[5,n-5]:[n||0]).map(k=>'<div class="palm">'+[0,1,2,3,4].map(i=>`<i class="${i<k?'up':''}"></i>`).join('')+'</div>').join('')}</div>`;
+const sizes='<select id="size"><option value="1">1v1</option><option value="2">2v2</option><option value="4">4v4</option><option value="6">6v6</option></select>';
+const size=()=>+$('#size').value;
+let data,who;
+async function go(v,arg){view=v;who=arg;data=null;render();
+  try{if(v==='me'||v==='history'){data=await api('me');me=data.user}if(v==='ranks'||v==='player')data=await api('players');if(v==='tour')data=await api('tournament')}catch(e){return alert(e.message)}
+  if(view===v)render()}
+const profile=u=>`<div class="big" style="font-size:4rem">${av(u.avatar)}</div><h2>${esc(u.name)}</h2><p>${u.id}</p><p>${belt(u.points)} belt, ${u.points} points</p><progress max="30" value="${u.points?(u.points-1)%30+1:0}"></progress><table>${[['ZLO',u.zlo],['Matches',u.matches],['Wins',u.wins],['Losses',u.losses],['Draws',u.draws],['Highest score',u.high],['Tournament titles',u.titles||0]].map(x=>`<tr><th>${x[0]}<td>${x[1]}`).join('')}</table>`;
+function match(){
+  const r=room,P=r.players,mine=r.need?.includes(r.you)&&!r.acted;
+  if(r.phase==='lobby')return `<h2>Room ${r.code}</h2><p>${r.size}v${r.size}. Share the code with friends.</p>${P.map((p,i)=>`<p>Team ${i%2+1}: ${p?esc(p.name):'open'}</p>`).join('')}<div class="row">${r.host?btn('Start and fill with bots',"send({type:'start'})",'go'):''}${btn('Switch team',"send({type:'switch'})")}${btn('Leave',"send({type:'leave'})")}</div>`;
+  const s=r.striker??0,b=r.bowler??1,side=(i,role)=>`<div>${hand(r.reveal?.[i])}<div style="font-size:2.5rem">${av(P[i].avatar)}</div><b>${esc(P[i].name)}</b><br>${role}<br>${P[i].runs??0} runs, ${P[i].left} wickets<div class="big">${r.reveal?.[i]??''}</div></div>`;
+  const score=t=>`<div><b>Team ${t+1}${r.you%2===t?' (you)':''}</b><div class="big">${r.runs[t]}</div>${Math.floor(r.balls[t]/6)}.${r.balls[t]%6} overs${P.map((p,i)=>i%2===t?`<div>${esc(p.name)}: ${p.runs} runs, ${p.left>0?p.left+' wickets':'out'}</div>`:'').join('')}</div>`;
+  const nums=extra=>Array.from({length:10},(_,i)=>btn(i+1,`act({n:${i+1}${extra}})`)).join('');
+  let c='Waiting for the other players';
+  if(mine){
+    if(r.phase==='play')c=`<p>Pick your number</p>${nums('')}<p>${btn(r.reball?'Reball Lock armed':'Reball Lock',"send({type:'reball'})",'',r.reballUsed)}</p>`;
+    if(r.phase==='toss'||r.phase==='drs')c=r.need[0]===r.you?`<p>${r.phase==='drs'?'DRS: ':''}Choose Odd or Even, then a number</p><select id="call"><option>odd</option><option>even</option></select> ${nums(",call:$('#call').value")}`:`<p>Pick your number</p>${nums('')}`;
+    if(r.phase==='choose')c=btn('Bat',"act({choice:'bat'})",'go')+btn('Bowl',"act({choice:'bowl'})",'go');
+    if(r.phase==='drsq')c=`<p>You’re out. Challenge it?</p>${btn('Use DRS Lock','act({drs:true})','go')}${btn('Accept wicket','act({drs:false})')}`;
+    if(r.phase==='lock')c=`<p>${esc(P[r.item.i].name)} has earned a reward. Block it?</p>${btn('Use Bowler Lock','act({drs:true})','go')}${btn('Allow it','act({drs:false})')}`;
+    if(r.phase==='hat')c=`<p>Hat-trick! Take one reward.</p>${btn('Latrick: extra wicket',"act({choice:'latrick'})",'go')}<p>Bowler Hat-trick: square a number</p>${nums(",choice:'bonus'")}`;
+  }
+  if(r.phase==='over')c=btn('Back to home',"room=null;go('home')",'go');
+  return `<div class="row" style="justify-content:space-around">${score(0)}${score(1)}</div><p role="status"><b>${esc(r.log)}</b></p><div class="field">${side(s,r.phase==='toss'?'Team 1':'Batting')}${side(b,r.phase==='toss'?'Team 2':'Bowling')}</div><div class="row">${c}</div>${r.phase!=='over'?`<small>15 seconds per choice, then it’s picked for you.</small><p>${btn('Leave match',"send({type:'leave'})")}</p>`:''}`}
+function render(){
+  if(view==='auth')return app.innerHTML=`<h1>ODD &amp; EVEN</h1><p>Hand cricket, live.</p><div class="row"><input id="n" placeholder="Username" autocomplete="username"><input id="p" type="password" placeholder="Password (8+)"></div><div class="row">${btn('Log in',"auth('login')",'go')}${btn('Create account',"auth('register')")}</div>`;
+  if(view==='match')return app.innerHTML=match();
+  const nav=`<nav>${[['home','Play'],['me','Profile'],['ranks','Leaderboards'],['tour','Tournament'],['history','History'],['settings','Settings']].map(x=>btn(x[1],`go('${x[0]}')`,view===x[0]?'go':'')).join('')}</nav>`;
+  let h='<p>Loading…</p>';
+  if(view==='home')h=`<h1>ODD &amp; EVEN</h1><p>Match the number to take the wicket.</p><div class="row">${sizes}</div><h2>Play bots</h2><div class="row">${['easy','medium','hard','expert'].map(l=>btn(l[0].toUpperCase()+l.slice(1),`send({type:'bot',size:size(),level:'${l}'})`)).join('')}</div><h2>Play online</h2><div class="row">${btn('Find a match',"send({type:'quick',size:size()})",'go')}${btn('Create private room',"send({type:'create',size:size()})")}</div><div class="row"><input id="code" placeholder="Room code" maxlength="5">${btn('Join room',"send({type:'join',code:$('#code').value})")}</div>`;
+  if(view==='settings')h=`<div class="row">${btn('Sound: '+(sound?'on':'off'),'toggle()')}${btn('Log out','logout()')}</div>`;
+  if(data){
+    if(view==='me')h=profile(data.user)+`<div class="row">${['🏏','🦁','🐯','🦅','🔥','⚡'].map(a=>btn(a,`api('me',{avatar:'${a}'}).then(()=>go('me'))`)).join('')}</div><label>Upload a photo <input type="file" accept="image/*" onchange="photo(this.files[0])"></label>`;
+    if(view==='history')h=data.history.length?`<table>${data.history.map(m=>`<tr><td>${new Date(m.at).toLocaleDateString()}<td>${m.mode}<td>${m.result} ${m.score}<td>ZLO ${m.delta>0?'+':''}${m.delta}`).join('')}</table>`:'<p>No matches yet. Play one from the Play tab.</p>';
+    if(view==='ranks'){const k=who||'zlo';h=`<div class="row">${[['zlo','ZLO'],['points','Belts'],['wins','Wins'],['titles','Tournament']].map(x=>btn(x[1],`go('ranks','${x[0]}')`,k===x[0]?'go':'')).join('')}</div><table>${data.sort((a,b)=>(b[k]||0)-(a[k]||0)).slice(0,100).map((u,i)=>`<tr><td>${i+1}<td>${av(u.avatar)}<td>${btn(esc(u.name),`go('player','${u.name}')`)}<td>${k==='points'?belt(u.points)+' · '+u.points:u[k]||0}`).join('')}</table>`}
+    if(view==='tour'){const T=data,n=i=>esc(T.teams[i].name);
+      h=`<h2>2v2 tournament</h2><p>4 teams, semifinals and a final. Teammates enter the same team name.</p>${T.champion?`<h1>🏆 ${esc(T.champion)}</h1>`:''}<div class="row"><input id="team" placeholder="Team name" maxlength="20">${btn('Register',"register()")}${btn('Play my match',"send({type:'tmatch'})",'go')}</div><table>${T.teams.map(t=>`<tr><th>${esc(t.name)}<td>${t.players.map(esc).join(', ')}`).join('')}</table>${T.rounds.map((round,k)=>`<h2>${k?'Final':'Semifinals'}</h2>${round.map(m=>`<p>${n(m.a)} v ${n(m.b)}: ${m.score||'not played'}${m.winner!==undefined?', '+n(m.winner)+' won':''}</p>`).join('')}`).join('')}`}
+    if(view==='player')h=profile(data.find(u=>u.name===who))}
+  app.innerHTML=nav+h}
+async function register(){try{await api('tournament',{team:$('#team').value});go('tour')}catch(e){alert(e.message)}}
+function photo(f){const i=new Image();i.onload=()=>{const c=document.createElement('canvas');c.width=c.height=64;const m=Math.min(i.width,i.height);c.getContext('2d').drawImage(i,(i.width-m)/2,(i.height-m)/2,m,m,0,0,64,64);api('me',{avatar:c.toDataURL('image/jpeg',.7)}).then(()=>go('me'))};i.src=URL.createObjectURL(f)}
+setInterval(()=>view==='ranks'&&go('ranks',who),20000);
+setTimeout(()=>token?boot():go('auth'),900);
+</script></html>
